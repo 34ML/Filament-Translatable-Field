@@ -13,56 +13,57 @@ on:
         required: true
         type: string
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   CodeStyle:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # The PHP-CS-Fixer action annotates results (checks) and opens a
+    # php-cs-fixer/<branch> pull request with the fixes (contents, pull-requests).
+    permissions:
+      contents: write
+      pull-requests: write
+      checks: write
     steps:
       - name: Checkout branch
-        uses: actions/checkout@v3
+        uses: actions/checkout@f43a0e5ff2bd294095638e18286ca9a3d1956744 # v3.6.0
         with:
           fetch-depth: 0
       - name: PHP-CS-Fixer
-        uses: 34ML/github-action-php-cs-fixer@main
+        uses: 34ML/github-action-php-cs-fixer@cf3351bdde4a90c34f8d3a0313f75235252b12ae # main 2023-07-13
 
   UnitTesting:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read # pull the test image from ghcr.io
     container:
       image: ghcr.io/34ml/docker-laravel:php-8.2-composer-2.0-node-19.9.0
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.github_token }}
     steps:
-      - name: Import Global Secrets
-        uses: hashicorp/vault-action@bb61006b6d1c5679dffb813f9f5c2466a7ddfdb0
-        with:
-          url: https://vault.34ml.com
-          token: ${{ secrets.VAULT_TOKEN }}
-          secrets: |
-              34ML/data/Laravel $.$ | VAULT_SECRETS;
-      - run: echo "$VAULT_SECRETS" > vault.json
-      - name: JSON to environment variables
-        uses: 34ml/json-to-variables@main
-        with:
-          filename: 'vault.json'
-          masked: true
       - name: Checkout branch
-        uses: actions/checkout@v3
+        uses: actions/checkout@f43a0e5ff2bd294095638e18286ca9a3d1956744 # v3.6.0
         with:
           fetch-depth: 0
       - name: Cache PHP Vendor
-        uses: actions/cache@v3
+        uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c # v3.5.0
         with:
           path: vendor
           key: ${{ github.ref_name }}
       - name: Cache Node Modules
-        uses: actions/cache@v3
+        uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c # v3.5.0
         with:
           path: node_modules
           key: ${{ github.ref_name }}
-      - run: mkdir -p $HOME/.composer
-      - run: echo "$COMPOSER_AUTH" >> $HOME/.composer/auth.json
       - name: Set up PHP and Composer
         run: |
           composer config discard-changes 1
@@ -83,7 +84,7 @@ jobs:
               XDEBUG_MODE=coverage ./vendor/bin/pest --coverage-html coverage --coverage-text
           fi
       - name: Upload Test Coverage
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Test Coverage
           path: coverage/
