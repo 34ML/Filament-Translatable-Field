@@ -10,8 +10,11 @@ on:
   workflow_call:
     inputs:
       docker-image:
-        required: true
+        # Ignored: the tests run on the GitHub runner with setup-php. Kept so
+        # an existing caller does not break.
+        required: false
         type: string
+        default: ""
 
 permissions:
   contents: read
@@ -39,37 +42,42 @@ jobs:
         uses: 34ML/github-action-php-cs-fixer@cf3351bdde4a90c34f8d3a0313f75235252b12ae # main 2023-07-13
 
   UnitTesting:
-    runs-on: ubuntu-latest
+    # On the GitHub runner with setup-php, the same way as Actions-Infra
+    # laravel-ci.yml (no ghcr.io/34ml/docker-laravel container any more).
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
       contents: read
-      packages: read # pull the test image from ghcr.io
-    container:
-      image: ghcr.io/34ml/docker-laravel:php-8.2-composer-2.0-node-19.9.0
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.github_token }}
     steps:
       - name: Checkout branch
-        uses: actions/checkout@f43a0e5ff2bd294095638e18286ca9a3d1956744 # v3.6.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Cache PHP Vendor
-        uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c # v3.5.0
+          persist-credentials: false
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
-          path: vendor
-          key: ${{ github.ref_name }}
-      - name: Cache Node Modules
-        uses: actions/cache@6f8efc29b200d32929f49075959781ed54ec270c # v3.5.0
+          php-version: '8.3' # composer.json require.php ^8.3
+          extensions: mbstring, intl, bcmath, gd, exif, pcntl, zip, soap, sockets, calendar, redis, imagick, pdo_mysql, mysqli, pdo_pgsql, pgsql, pdo_sqlite, sqlite3
+          ini-values: memory_limit=-1
+          tools: composer:v2
+          coverage: pcov
+      - name: Composer cache directory
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+      - name: Cache Composer downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: node_modules
-          key: ${{ github.ref_name }}
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-php8.3-${{ hashFiles('composer.json', 'composer.lock') }}
+          restore-keys: |
+            composer-${{ runner.os }}-php8.3-
       - name: Set up PHP and Composer
         run: |
           composer config discard-changes 1
-          composer install --prefer-dist
+          composer install --prefer-dist --no-interaction --no-progress
       - name: Set up environment variables
-        run: echo "laravel_version=$(php artisan --version | perl -pe 'if(($_)=/([0-9]+)/){$_.="\n"}')" >> $GITHUB_ENV
+        run: echo "laravel_version=$(php artisan --version | perl -pe 'if(($_)=/([0-9]+)/){$_.="\n"}')" >> "$GITHUB_ENV"
       - name: Run Tests
         run: |
           if [[ $laravel_version =~ ^[0-9]+$ ]]; then
