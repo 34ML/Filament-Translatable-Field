@@ -68,7 +68,7 @@ class FilamentTranslatableField
     private static function checkIfValidFieldClass(string $fieldClass)
     {
         if (! is_subclass_of($fieldClass, Field::class)) {
-            throw new \Exception(shell_exec("$fieldClass must extend ") . Field::class);
+            throw new \Exception(shell_exec("$fieldClass must extend ").Field::class);
         }
     }
 
