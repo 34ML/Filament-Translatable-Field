@@ -25,21 +25,40 @@ concurrency:
 
 jobs:
   CodeStyle:
-    runs-on: ubuntu-latest
+    # Laravel Pint (Laravel preset, pint.json), like the lint job of the shared
+    # CI (34ML/Actions-Infra laravel-ci.yml). Pint is installed on its own at
+    # the version this repo pins (composer.lock, else the exact require-dev
+    # version in composer.json): no project dependencies, so no private-package
+    # credentials and no Vault login. Read-only: it only reports, it never pushes.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
-    # The PHP-CS-Fixer action annotates results (checks) and opens a
-    # php-cs-fixer/<branch> pull request with the fixes (contents, pull-requests).
     permissions:
-      contents: write
-      pull-requests: write
-      checks: write
+      contents: read
     steps:
       - name: Checkout branch
-        uses: actions/checkout@f43a0e5ff2bd294095638e18286ca9a3d1956744 # v3.6.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-      - name: PHP-CS-Fixer
-        uses: 34ML/github-action-php-cs-fixer@cf3351bdde4a90c34f8d3a0313f75235252b12ae # main 2023-07-13
+          persist-credentials: false
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.3' # same as UnitTesting
+          tools: composer:v2
+          coverage: none
+      - name: Pint
+        shell: bash
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2016 # PHP code, single quotes on purpose
+          version="$(php -r 'if (is_file("composer.lock")) { $l = json_decode(file_get_contents("composer.lock"), true); foreach (array_merge($l["packages-dev"] ?? [], $l["packages"] ?? []) as $p) { if ($p["name"] === "laravel/pint") { echo ltrim($p["version"], "v"); } } } else { $j = json_decode(file_get_contents("composer.json"), true); echo $j["require-dev"]["laravel/pint"] ?? ""; }')"
+          if [ -z "$version" ]; then
+            echo "::error::laravel/pint is not a dev dependency. Add it: composer require --dev laravel/pint"
+            exit 1
+          fi
+          echo "Pint $version"
+          composer global require --no-interaction --no-progress "laravel/pint:$version"
+          # -v prints the diff of every file Pint would change.
+          "$(composer global config bin-dir --absolute --quiet)/pint" --test -v
 
   UnitTesting:
     # On the GitHub runner with setup-php, the same way as Actions-Infra
